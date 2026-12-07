@@ -11,6 +11,7 @@ import {
   generateApplicationStatusUpdateEmail,
   generateCourseUpdateEmail,
 } from './emailTemplates.js';
+import { generateStudentPortalOtpEmail } from './portalEmailTemplates.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -385,12 +386,46 @@ export async function sendCourseUpdateEmail(data, updateNotice) {
   }
 }
 
+/**
+ * Send Student Portal sign-in OTP email
+ */
+export async function sendStudentPortalOtpEmail(studentEmail, otp, studentName = '') {
+  const transporter = getTransporter();
+  const template = generateStudentPortalOtpEmail(otp, studentName);
+  const fromAddress = getFromAddress('GNI Student Portal');
+
+  if (!transporter) {
+    console.log(
+      `\n========================================\n[Student Portal] SMTP NOT CONFIGURED.\nGenerated login OTP for [${studentEmail}]: ${otp}\nValid for: 10 minutes\n========================================\n`
+    );
+    return { success: true, simulated: true, recipient: studentEmail };
+  }
+
+  try {
+    const mailOptions = {
+      from: fromAddress,
+      to: studentEmail,
+      subject: template.subject,
+      text: template.text,
+      html: template.html,
+    };
+
+    const info = await transporter.sendMail(mailOptions);
+    console.log(`[EmailService] Student portal OTP sent to ${studentEmail} (ID: ${info.messageId})`);
+    return { success: true, messageId: info.messageId, recipient: studentEmail };
+  } catch (err) {
+    console.error(`[EmailService] Failed to send student portal OTP to ${studentEmail}:`, err.message);
+    return { success: false, error: err.message, recipient: studentEmail };
+  }
+}
+
 export default {
   sendCustomerRegistrationEmail,
   sendAdminRegistrationAlert,
   sendRegistrationNotifications,
   sendAdminLoginOtpEmail,
   sendAdminPasswordResetOtpEmail,
+  sendStudentPortalOtpEmail,
   sendPaymentConfirmationEmail,
   sendApplicationStatusUpdateEmail,
   sendCourseUpdateEmail,

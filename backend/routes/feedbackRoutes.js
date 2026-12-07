@@ -6,6 +6,7 @@ import {
   updateFeedbackStatus,
   deleteFeedback,
 } from '../controllers/feedbackController.js';
+import { requireAdmin } from '../middleware/requireAdmin.js';
 
 const router = express.Router();
 
@@ -16,12 +17,12 @@ router.get('/', getPublicFeedbacks);
 router.post('/', submitFeedback);
 
 // Admin: Get all feedback entries including pending and rejected
-router.get('/admin', getAllAdminFeedbacks);
+router.get('/admin', requireAdmin, getAllAdminFeedbacks);
 
 // Admin: Approve (Upload to Site) or Reject feedback
-router.put('/:id/status', updateFeedbackStatus);
+router.put('/:id/status', requireAdmin, updateFeedbackStatus);
 
 // Admin: Delete feedback
-router.delete('/:id', deleteFeedback);
+router.delete('/:id', requireAdmin, deleteFeedback);
 
 export default router;

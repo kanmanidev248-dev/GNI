@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Inbox, Landmark, Layers, LogOut, Menu, MessageSquareQuote, RefreshCw, X } from 'lucide-react';
+import { ExternalLink, Inbox, Landmark, Layers, LayoutDashboard, LogOut, Menu, MessageSquareQuote, RefreshCw, X } from 'lucide-react';
 
 const NAV = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'courses', label: 'Offerings', icon: Layers },
   { id: 'registrations', label: 'Applications', icon: Inbox },
   { id: 'feedbacks', label: 'Reviews', icon: MessageSquareQuote },

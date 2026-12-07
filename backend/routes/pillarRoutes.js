@@ -6,6 +6,7 @@ import {
   updatePillar,
   deletePillar,
 } from '../controllers/pillarController.js';
+import { requireAdmin } from '../middleware/requireAdmin.js';
 
 const router = express.Router();
 
@@ -16,12 +17,12 @@ router.get('/', getAllPillars);
 router.get('/:id', getPillarById);
 
 // Admin: Create pillar
-router.post('/', createPillar);
+router.post('/', requireAdmin, createPillar);
 
 // Admin: Update pillar
-router.put('/:id', updatePillar);
+router.put('/:id', requireAdmin, updatePillar);
 
 // Admin: Delete pillar
-router.delete('/:id', deletePillar);
+router.delete('/:id', requireAdmin, deletePillar);
 
 export default router;

@@ -5,6 +5,7 @@ import {
   DEFAULT_STATUS,
   STATUS_ACTION,
   allowedNextStatuses,
+  exportRegistrationsCsv,
   formatDate,
   formatINR,
   holdsSeat,
@@ -178,26 +179,6 @@ function ApplicationDrawer({ reg, onClose, onStatusChange, onDelete }) {
   );
 }
 
-function toCSV(rows) {
-  const cols = [
-    ['Reference', (r) => r.application_ref],
-    ['Full name', nameOf],
-    ['Email', (r) => r.email],
-    ['Phone', phoneOf],
-    ['Location', (r) => r.location],
-    ['Profession', (r) => r.profession],
-    ['Course', courseOf],
-    ['Duration', (r) => r.course_duration],
-    ['Batch', (r) => r.batch || '—'],
-    ['Fee', (r) => r.course_fee],
-    ['Status', (r) => statusLabel(r.payment_status)],
-    ['Experience', (r) => r.experience_level],
-    ['Applied on', (r) => r.created_at],
-  ];
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  return [cols.map(([h]) => esc(h)).join(','), ...rows.map((r) => cols.map(([, get]) => esc(get(r))).join(','))].join('\n');
-}
-
 export default function ApplicationsView({ registrations, loading, onStatusChange, onDelete }) {
   const [search, setSearch] = useState('');
   const [course, setCourse] = useState('all');
@@ -229,14 +210,7 @@ export default function ApplicationsView({ registrations, loading, onStatusChang
   const openReg = registrations.find((r) => r.id === openId);
 
   const exportCSV = () => {
-    if (!visible.length) return;
-    const blob = new Blob(['﻿' + toCSV(visible)], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `gni-applications-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportRegistrationsCsv(visible);
   };
 
   const toggleGroup = (g) => setGroup((cur) => (cur === g ? 'all' : g));

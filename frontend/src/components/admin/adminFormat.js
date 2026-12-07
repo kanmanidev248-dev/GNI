@@ -78,3 +78,55 @@ const inputBad = 'border-red-500 bg-red-50 focus:border-red-600 focus:ring-red-2
 export function inputClass(error, extra = '') {
   return `${inputBase} ${error ? inputBad : inputOk} ${extra}`;
 }
+
+/* ------------------------------------------------------------------ */
+/* CSV export helpers (Applications view + dashboard)                  */
+/* ------------------------------------------------------------------ */
+
+/** Columns exported for an application row. Keep in sync with the drawer fields. */
+export const registrationCsvColumns = [
+  ['Reference', (r) => r.application_ref],
+  ['Full name', (r) => r.full_name || r.fullName],
+  ['Email', (r) => r.email],
+  ['Phone', (r) => r.full_phone || r.phone],
+  ['Location', (r) => r.location],
+  ['Profession', (r) => r.profession],
+  ['Course', (r) => r.interested_skill || r.course_name],
+  ['Duration', (r) => r.course_duration],
+  ['Batch', (r) => r.batch || '—'],
+  ['Fee', (r) => r.course_fee],
+  ['Total payable', (r) => r.total_amount],
+  ['Payment reference', (r) => r.payment_ref],
+  ['Status', (r) => statusLabel(r.payment_status)],
+  ['Experience', (r) => r.experience_level],
+  ['Applied on', (r) => r.created_at],
+];
+
+const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+
+/** Build a CSV string (no BOM) from application rows. */
+export function buildRegistrationsCsv(rows, columns = registrationCsvColumns) {
+  const header = columns.map(([label]) => csvCell(label)).join(',');
+  const body = rows.map((row) => columns.map(([, get]) => csvCell(get(row))).join(','));
+  return [header, ...body].join('\r\n');
+}
+
+/** Trigger a browser download for a CSV string (adds the Excel-friendly BOM). */
+export function downloadCsv(filename, csv) {
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** Download application rows as a dated CSV file. */
+export function exportRegistrationsCsv(rows, prefix = 'gni-applications') {
+  if (!Array.isArray(rows) || rows.length === 0) return false;
+  downloadCsv(`${prefix}-${new Date().toISOString().slice(0, 10)}.csv`, buildRegistrationsCsv(rows));
+  return true;
+}

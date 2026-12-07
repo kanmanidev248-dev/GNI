@@ -14,19 +14,127 @@ const getApiBaseUrl = () => {
 
 const API_BASE_URL = getApiBaseUrl();
 
+const ADMIN_TOKEN_KEY = 'gni_admin_token';
+
+/**
+ * Read the admin session token stored after OTP verification.
+ */
+export const getAdminToken = () => {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+};
+
+/**
+ * Build headers with the admin Bearer token (when signed in).
+ */
+function adminHeaders(extra = {}) {
+  const token = getAdminToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+const STUDENT_TOKEN_KEY = 'gni_student_token';
+
+/**
+ * Read the student portal session token stored after email OTP verification.
+ */
+export const getStudentToken = () => {
+  try {
+    return localStorage.getItem(STUDENT_TOKEN_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+};
+
+/**
+ * Build headers with the student Bearer token (when signed in).
+ */
+function studentHeaders(extra = {}) {
+  const token = getStudentToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+function notifyStudentUnauthorized() {
+  try {
+    localStorage.removeItem(STUDENT_TOKEN_KEY);
+  } catch (_) {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gni-student-unauthorized'));
+  }
+}
+
+async function assertStudentOk(response) {
+  if (response.status !== 401) return;
+  notifyStudentUnauthorized();
+
+  let message = 'Student session expired. Please sign in again with your email.';
+  try {
+    const data = await response.clone().json();
+    if (data && data.message) message = data.message;
+  } catch (_) {}
+
+  const err = new Error(message);
+  err.status = 401;
+  throw err;
+}
+
+/**
+ * Clear the locally stored student session token.
+ */
+export const studentLogout = () => {
+  try {
+    localStorage.removeItem(STUDENT_TOKEN_KEY);
+  } catch (_) {}
+};
+
+/**
+ * Notify the app (and clear the stored token) when the admin session expires.
+ */
+function notifyAdminUnauthorized() {
+  try {
+    localStorage.removeItem(ADMIN_TOKEN_KEY);
+  } catch (_) {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gni-admin-unauthorized'));
+  }
+}
+
+/**
+ * Throw a helpful error and reset the admin session on 401 responses.
+ */
+async function assertAdminOk(response) {
+  if (response.status !== 401) return;
+  notifyAdminUnauthorized();
+
+  let message = 'Admin session expired. Please sign in again.';
+  try {
+    const data = await response.clone().json();
+    if (data && data.message) message = data.message;
+  } catch (_) {}
+
+  const err = new Error(message);
+  err.status = 401;
+  throw err;
+}
+
 // Safe fetch with built-in timeout to prevent browser network timeouts / unresponsiveness
 async function fetchWithTimeout(url, options = {}, timeoutMs = 8500) {
+  const { adminAuth = false, studentAuth = false, ...fetchOptions } = options;
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       cache: 'no-store',
-      ...options,
+      ...fetchOptions,
       signal: controller.signal,
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
-        ...(options.headers || {}),
+        ...(adminAuth ? adminHeaders() : {}),
+        ...(studentAuth ? studentHeaders() : {}),
+        ...(fetchOptions.headers || {}),
       },
     });
     clearTimeout(id);
@@ -94,6 +202,54 @@ export const registerUser = async (userData) => {
 };
 
 /**
+ * Student Portal: request a sign-in code by email
+ */
+export const requestStudentOtp = async (email) => {
+  const response = await fetch(`${API_BASE_URL}/portal/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = new Error(data.message || 'Unable to send the verification code.');
+    err.status = response.status;
+    err.retryAfter = data.retryAfter;
+    throw err;
+  }
+  return data;
+};
+
+/**
+ * Student Portal: verify the emailed code and start a session
+ */
+export const verifyStudentOtp = async (email, otp) => {
+  const response = await fetch(`${API_BASE_URL}/portal/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, otp }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = new Error(data.message || 'Invalid or expired verification code.');
+    err.status = response.status;
+    throw err;
+  }
+  return data;
+};
+
+/**
+ * Student Portal: load the signed-in student's applications
+ */
+export const fetchMyApplications = async () => {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/portal/applications`, { studentAuth: true }, 8000);
+  await assertStudentOk(response);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || 'Failed to load your applications.');
+  return data.data || [];
+};
+
+/**
  * Get active courses for public website
  */
 export const fetchActiveCourses = async () => {
@@ -156,7 +312,8 @@ export const calculateCourseFee = async (courseName, duration) => {
  */
 export const fetchAllCourses = async () => {
   try {
-    const response = await fetchWithTimeout(`${API_BASE_URL}/courses/all`, {}, 4000);
+    const response = await fetchWithTimeout(`${API_BASE_URL}/courses/all`, { adminAuth: true }, 4000);
+    await assertAdminOk(response);
     if (!response.ok) throw new Error('Failed to fetch all courses');
     const data = await response.json();
     return data.data || [];
@@ -181,9 +338,10 @@ export const fetchAllCourses = async () => {
 export const createCourse = async (courseData) => {
   const response = await fetch(`${API_BASE_URL}/courses`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(courseData),
   });
+  await assertAdminOk(response);
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to create course');
   return result;
@@ -195,9 +353,10 @@ export const createCourse = async (courseData) => {
 export const updateCourse = async (id, courseData) => {
   const response = await fetch(`${API_BASE_URL}/courses/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(courseData),
   });
+  await assertAdminOk(response);
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to update course');
   return result;
@@ -209,9 +368,10 @@ export const updateCourse = async (id, courseData) => {
 export const toggleCourseStatus = async (id, is_active) => {
   const response = await fetch(`${API_BASE_URL}/courses/${id}/status`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ is_active }),
   });
+  await assertAdminOk(response);
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to change course status');
   return result;
@@ -223,7 +383,9 @@ export const toggleCourseStatus = async (id, is_active) => {
 export const deleteCourse = async (id) => {
   const response = await fetch(`${API_BASE_URL}/courses/${id}`, {
     method: 'DELETE',
+    headers: adminHeaders(),
   });
+  await assertAdminOk(response);
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || 'Failed to delete course');
   return result;
@@ -237,7 +399,8 @@ export const fetchAdminRegistrations = async (search = '', skill = '') => {
     const q = new URLSearchParams();
     if (search) q.append('search', search);
     if (skill) q.append('skill', skill);
-    const response = await fetchWithTimeout(`${API_BASE_URL}/admin/registrations?${q.toString()}`, {}, 4000);
+    const response = await fetchWithTimeout(`${API_BASE_URL}/admin/registrations?${q.toString()}`, { adminAuth: true }, 4000);
+    await assertAdminOk(response);
     if (!response.ok) throw new Error('Failed to fetch registrations');
     const data = await response.json();
     return data.data || [];
@@ -252,13 +415,66 @@ export const fetchAdminRegistrations = async (search = '', skill = '') => {
  */
 export const fetchAdminStats = async () => {
   try {
-    const response = await fetchWithTimeout(`${API_BASE_URL}/admin/stats`, {}, 4000);
+    const response = await fetchWithTimeout(`${API_BASE_URL}/admin/stats`, { adminAuth: true }, 4000);
+    await assertAdminOk(response);
     if (!response.ok) throw new Error('Failed to fetch stats');
     const data = await response.json();
     return data.data || { totalRegistrations: 0, totalCourses: 4, activeOffers: 4 };
   } catch (err) {
     return { totalRegistrations: 0, totalCourses: 4, activeOffers: 4 };
   }
+};
+
+/**
+ * Admin: Get analytics (totals, status mix, course mix, monthly trend)
+ */
+export const fetchAdminAnalytics = async () => {
+  const response = await fetchWithTimeout(`${API_BASE_URL}/admin/analytics`, { adminAuth: true }, 8000);
+  await assertAdminOk(response);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.message || 'Failed to fetch analytics');
+  }
+  const data = await response.json();
+  return data.data || null;
+};
+
+/**
+ * Admin: Download every matching application as a CSV file.
+ */
+export const downloadAdminRegistrationsCsv = async (search = '', skill = '') => {
+  const q = new URLSearchParams();
+  if (search) q.append('search', search);
+  if (skill) q.append('skill', skill);
+
+  const response = await fetch(`${API_BASE_URL}/admin/registrations/export?${q.toString()}`, {
+    headers: adminHeaders(),
+  });
+  await assertAdminOk(response);
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.message || 'Failed to export applications.');
+  }
+
+  const blob = await response.blob();
+
+  // Prefer the server-provided filename; fall back to a dated one.
+  let filename = `gni-applications-${new Date().toISOString().slice(0, 10)}.csv`;
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  if (match && match[1]) filename = match[1];
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+
+  return { filename };
 };
 
 /**
@@ -351,9 +567,10 @@ export const resetAdminPassword = async (resetToken, newPassword) => {
 export const updateRegistrationStatus = async (id, status) => {
   const response = await fetch(`${API_BASE_URL}/admin/registrations/${id}/status`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ status }),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to update application status');
   return data;
@@ -365,7 +582,9 @@ export const updateRegistrationStatus = async (id, status) => {
 export const deleteRegistration = async (id) => {
   const response = await fetch(`${API_BASE_URL}/admin/registrations/${id}`, {
     method: 'DELETE',
+    headers: adminHeaders(),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to delete registration');
   return data;
@@ -378,18 +597,35 @@ export const uploadOfferingImage = async (base64Image, filename = 'image.jpg') =
   try {
     const response = await fetch(`${API_BASE_URL}/upload`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: adminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ image: base64Image, filename }),
     });
+    await assertAdminOk(response);
     if (response.ok) {
       const data = await response.json();
       if (data && data.url) return data;
     }
   } catch (err) {
+    if (err.status === 401) throw err;
     console.warn('[uploadOfferingImage] Server upload endpoint unavailable, using base64 directly:', err.message);
   }
   // Safe client fallback: return the base64 data URL directly so image is never lost
   return { success: true, url: base64Image };
+};
+
+/**
+ * Revoke the current admin session token on the server.
+ */
+export const adminLogout = async () => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/admin/logout`, {
+      method: 'POST',
+      headers: adminHeaders({ 'Content-Type': 'application/json' }),
+    });
+    return response.ok;
+  } catch (_) {
+    return false;
+  }
 };
 
 /**
@@ -412,9 +648,10 @@ export const resendConfirmationEmail = async (payload) => {
 export const notifyCourseStudents = async (courseId, payload) => {
   const response = await fetch(`${API_BASE_URL}/admin/courses/${courseId}/notify-students`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to notify course students');
   return data;
@@ -458,9 +695,10 @@ export const fetchPillars = async () => {
 export const createPillar = async (pillarData) => {
   const response = await fetch(`${API_BASE_URL}/pillars`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(pillarData),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to create pillar');
   return data;
@@ -472,9 +710,10 @@ export const createPillar = async (pillarData) => {
 export const updatePillar = async (id, pillarData) => {
   const response = await fetch(`${API_BASE_URL}/pillars/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(pillarData),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to update pillar');
   return data;
@@ -486,7 +725,9 @@ export const updatePillar = async (id, pillarData) => {
 export const deletePillar = async (id) => {
   const response = await fetch(`${API_BASE_URL}/pillars/${id}`, {
     method: 'DELETE',
+    headers: adminHeaders(),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to delete pillar');
   return data;
@@ -526,7 +767,8 @@ export const submitFeedback = async (payload) => {
  */
 export const fetchAdminFeedbacks = async () => {
   try {
-    const response = await fetchWithTimeout(`${API_BASE_URL}/feedbacks/admin`, {}, 4000);
+    const response = await fetchWithTimeout(`${API_BASE_URL}/feedbacks/admin`, { adminAuth: true }, 4000);
+    await assertAdminOk(response);
     if (!response.ok) throw new Error('Failed to fetch admin feedbacks');
     const data = await response.json();
     return data.data || [];
@@ -542,9 +784,10 @@ export const fetchAdminFeedbacks = async () => {
 export const updateFeedbackStatus = async (id, status) => {
   const response = await fetch(`${API_BASE_URL}/feedbacks/${id}/status`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: adminHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ status }),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to update feedback status');
   return data;
@@ -556,7 +799,9 @@ export const updateFeedbackStatus = async (id, status) => {
 export const deleteFeedback = async (id) => {
   const response = await fetch(`${API_BASE_URL}/feedbacks/${id}`, {
     method: 'DELETE',
+    headers: adminHeaders(),
   });
+  await assertAdminOk(response);
   const data = await response.json();
   if (!response.ok) throw new Error(data.message || 'Failed to delete feedback');
   return data;
@@ -566,6 +811,10 @@ export default {
   checkRegistrationEligibility,
   checkEmailEligibility,
   registerUser,
+  requestStudentOtp,
+  verifyStudentOtp,
+  fetchMyApplications,
+  studentLogout,
   resendConfirmationEmail,
   fetchActiveCourses,
   fetchPricingConfig,
@@ -589,9 +838,12 @@ export default {
   deleteRegistration,
   notifyCourseStudents,
   fetchAdminStats,
+  fetchAdminAnalytics,
+  downloadAdminRegistrationsCsv,
   adminLogin,
   verifyAdminLoginOtp,
   resendAdminLoginOtp,
+  adminLogout,
   adminForgotPassword,
   verifyAdminResetOtp,
   resetAdminPassword,

@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { getPool } from '../config/mysql.js';
+import { requireAdmin } from '../middleware/requireAdmin.js';
 
 const router = express.Router();
 
@@ -19,8 +20,9 @@ const memoryUploadedImages = new Map();
 /**
  * POST /api/upload
  * Stores image directly in the MySQL database (LONGBLOB) - ZERO files written to frontend code
+ * Admin only: uploads are used when creating/editing offerings and pillars.
  */
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const { image, filename: clientFilename } = req.body;
 

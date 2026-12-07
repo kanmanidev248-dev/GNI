@@ -192,6 +192,13 @@ export default function Navbar() {
       desc: 'Apply for 60-day intensive cohort',
       isRoute: true,
     },
+    {
+      label: 'Student Portal',
+      href: '/portal',
+      icon: GraduationCap,
+      desc: 'Track your application status',
+      isRoute: true,
+    },
   ];
 
   const handleNavClick = (e, href) => {
@@ -349,8 +356,15 @@ export default function Navbar() {
               })}
             </div>
 
-            {/* Desktop Right: Register CTA Button */}
-            <div className="hidden lg:flex items-center">
+            {/* Desktop Right: Portal + Register CTA Buttons */}
+            <div className="hidden lg:flex items-center gap-3">
+              <Link
+                to="/portal"
+                className="inline-flex items-center gap-1.5 px-2 py-1 font-['DM_Sans'] text-xs font-semibold text-[#4A2C20] hover:text-[#8C6832] transition-colors"
+              >
+                <GraduationCap className="w-4 h-4 text-[#B89555]" />
+                <span>My Portal</span>
+              </Link>
               <Link
                 to="/register"
                 className="inline-flex items-center gap-1.5 px-4.5 py-2 rounded-full font-['DM_Sans'] text-xs font-semibold text-[#F7F2E8] bg-[#4A2C20] hover:bg-[#6B4030] transition-colors border border-[#4A2C20] shadow-sm"

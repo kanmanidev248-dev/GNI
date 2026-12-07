@@ -115,6 +115,13 @@ export default function Footer() {
             <span>Designed with ancient Tamil cultural reverence.</span>
             <span className="text-[#6B4030]/40 hidden xs:inline">•</span>
             <Link
+              to="/portal"
+              className="text-[#6B4030]/80 hover:text-[#B89555] font-semibold transition-colors inline-flex items-center gap-1"
+            >
+              Student Portal
+            </Link>
+            <span className="text-[#6B4030]/40 hidden xs:inline">•</span>
+            <Link
               to="/admin"
               className="text-[#6B4030]/80 hover:text-[#B89555] font-semibold transition-colors inline-flex items-center gap-1"
             >

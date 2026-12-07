@@ -7,6 +7,7 @@ import ApplicationsView from '../components/admin/ApplicationsView';
 import { statusGroup } from '../components/admin/adminFormat';
 import FeedbackView from '../components/admin/FeedbackView';
 import PillarsView from '../components/admin/PillarsView';
+import DashboardView from '../components/admin/DashboardView';
 import { getOfferingKind } from '../utils/offerings';
 import {
   CheckCircle2,
@@ -27,10 +28,13 @@ import {
   adminLogin,
   verifyAdminLoginOtp,
   resendAdminLoginOtp,
+  adminLogout,
   adminForgotPassword,
   verifyAdminResetOtp,
   resetAdminPassword,
   fetchAdminFeedbacks,
+  fetchAdminAnalytics,
+  downloadAdminRegistrationsCsv,
   fetchPillars,
   deletePillar,
   updateFeedbackStatus,
@@ -71,8 +75,13 @@ export default function Admin() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(new Date().toLocaleTimeString());
 
-  // Dashboard section: 'courses' | 'registrations' | 'feedbacks'
-  const [activeTab, setActiveTab] = useState('courses');
+  // Dashboard section: 'dashboard' | 'courses' | 'registrations' | 'feedbacks' | 'pillars'
+  const [activeTab, setActiveTab] = useState('dashboard');
+
+  // Analytics dashboard state
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState('');
 
   // Courses state
   const [courses, setCourses] = useState([]);
@@ -94,6 +103,18 @@ export default function Admin() {
     }, 4000);
     return () => clearTimeout(t);
   }, [formError, formSuccess]);
+
+  // Return to the login screen whenever the stored admin session token expires.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      localStorage.removeItem('gni_admin_token');
+      setIsAuthenticated(false);
+      setAuthView('login');
+      setLoginError('Your admin session expired. Please sign in again.');
+    };
+    window.addEventListener('gni-admin-unauthorized', onUnauthorized);
+    return () => window.removeEventListener('gni-admin-unauthorized', onUnauthorized);
+  }, []);
 
   // Student Feedbacks & Testimonials Moderation State
   const [feedbacks, setFeedbacks] = useState([]);
@@ -247,6 +268,21 @@ export default function Admin() {
     }
   };
 
+  // Load Analytics Data
+  const loadAnalytics = async () => {
+    setAnalyticsLoading(true);
+    setAnalyticsError('');
+    try {
+      const data = await fetchAdminAnalytics();
+      if (data) setAnalytics(data);
+      setLastSyncTime(new Date().toLocaleTimeString());
+    } catch (err) {
+      if (err.status !== 401) setAnalyticsError(err.message || 'Failed to load analytics.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  };
+
   // Real-time synchronization: Auto-poll every 12s & refetch on window focus
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -255,6 +291,7 @@ export default function Admin() {
     loadRegistrations();
     loadFeedbacks();
     loadPillars();
+    loadAnalytics();
 
     const interval = setInterval(() => {
       loadDashboardData();
@@ -262,6 +299,8 @@ export default function Admin() {
         loadRegistrations();
       } else if (activeTab === 'feedbacks') {
         loadFeedbacks();
+      } else if (activeTab === 'dashboard') {
+        loadAnalytics();
       }
     }, 12000);
 
@@ -269,6 +308,7 @@ export default function Admin() {
       loadDashboardData();
       loadRegistrations();
       loadFeedbacks();
+      loadAnalytics();
     };
 
     window.addEventListener('focus', onWindowFocus);
@@ -283,9 +323,25 @@ export default function Admin() {
   const handleSyncAllData = async () => {
     setIsSyncing(true);
     try {
-      await Promise.all([loadDashboardData(), loadRegistrations(), loadFeedbacks(), loadPillars()]);
+      await Promise.all([
+        loadDashboardData(),
+        loadRegistrations(),
+        loadFeedbacks(),
+        loadPillars(),
+        loadAnalytics(),
+      ]);
     } finally {
       setTimeout(() => setIsSyncing(false), 500);
+    }
+  };
+
+  // Download every application as a CSV (server side, filtered export).
+  const handleExportRegistrationsCsv = async () => {
+    try {
+      const { filename } = await downloadAdminRegistrationsCsv();
+      setFormSuccess(`Applications exported as ${filename}.`);
+    } catch (err) {
+      if (err.status !== 401) setFormError(err.message || 'Failed to export applications.');
     }
   };
 
@@ -454,7 +510,12 @@ export default function Admin() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await adminLogout();
+    } catch (_) {
+      // Local sign-out should succeed even if the network call fails.
+    }
     localStorage.removeItem('gni_admin_token');
     setIsAuthenticated(false);
     setAuthView('login');
@@ -882,11 +943,13 @@ export default function Admin() {
       active={activeTab}
       onNavigate={(tab) => {
         setActiveTab(tab);
+        if (tab === 'dashboard') loadAnalytics();
         if (tab === 'registrations') loadRegistrations();
         if (tab === 'feedbacks') loadFeedbacks();
         if (tab === 'pillars') loadPillars();
       }}
       badges={{
+        dashboard: { count: registrations.filter((r) => statusGroup(r.payment_status) === 'pending').length, alert: true, title: 'Applications awaiting action' },
         courses: { count: courses.length },
         registrations: {
           count: registrations.filter((r) => statusGroup(r.payment_status) === 'pending').length,
@@ -904,6 +967,20 @@ export default function Admin() {
       lastSync={lastSyncTime}
       onLogout={handleLogout}
     >
+      {activeTab === 'dashboard' && (
+        <DashboardView
+          analytics={analytics}
+          loading={analyticsLoading}
+          error={analyticsError}
+          onRefresh={loadAnalytics}
+          onExportCsv={handleExportRegistrationsCsv}
+          onOpenApplications={() => {
+            setActiveTab('registrations');
+            loadRegistrations();
+          }}
+        />
+      )}
+
       {activeTab === 'courses' && (
         <OfferingsView
           courses={courses}

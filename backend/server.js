@@ -14,6 +14,7 @@ import adminRoutes from './routes/adminRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import pillarRoutes from './routes/pillarRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
+import portalRoutes from './routes/portalRoutes.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -91,7 +92,8 @@ app.use(
       ) {
         callback(null, true);
       } else {
-        callback(null, true);
+        // Reject unknown origins (CORS headers omitted, browser blocks the call)
+        callback(null, false);
       }
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -155,6 +157,7 @@ app.use('/api/pillars', pillarRoutes);
 app.use('/pillars', pillarRoutes);
 app.use('/api/feedbacks', feedbackRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/portal', portalRoutes);
 
 // Serve frontend static build (Production)
 if (frontendDistPath) {

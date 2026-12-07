@@ -9,6 +9,7 @@ import {
   getPricingConfig,
   calculateCourseFee,
 } from '../controllers/courseController.js';
+import { requireAdmin } from '../middleware/requireAdmin.js';
 
 const router = express.Router();
 
@@ -22,18 +23,18 @@ router.get('/pricing-config', getPricingConfig);
 router.post('/calculate-fee', calculateCourseFee);
 
 // Admin: Get all courses (active + inactive)
-router.get('/all', getAllCourses);
+router.get('/all', requireAdmin, getAllCourses);
 
 // Admin: Create course
-router.post('/', createCourse);
+router.post('/', requireAdmin, createCourse);
 
 // Admin: Update course and discount offers
-router.put('/:id', updateCourse);
+router.put('/:id', requireAdmin, updateCourse);
 
 // Admin: Toggle active status
-router.patch('/:id/status', toggleCourseStatus);
+router.patch('/:id/status', requireAdmin, toggleCourseStatus);
 
 // Admin: Delete course
-router.delete('/:id', deleteCourse);
+router.delete('/:id', requireAdmin, deleteCourse);
 
 export default router;

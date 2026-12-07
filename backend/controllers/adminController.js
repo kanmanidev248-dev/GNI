@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPool } from '../config/mysql.js';
+import { issueAdminSession, revokeAdminSession, cleanupAdminSessions } from '../services/adminSession.js';
 import { SEAT_HOLDING_SQL, SEAT_HOLDING_STATUSES, allowedNextStatuses } from '../models/registrationStatus.js';
 import {
   sendAdminLoginOtpEmail,
@@ -33,6 +34,7 @@ setInterval(() => {
   for (const [key, session] of resetTokenStore.entries()) {
     if (session.expiresAt <= now) resetTokenStore.delete(key);
   }
+  cleanupAdminSessions();
 }, 5 * 60 * 1000);
 
 /**
@@ -297,13 +299,14 @@ export const verifyAdminLoginOtp = async (req, res) => {
     // OTP Verified successfully! Clean up session
     loginOtpStore.delete(otpSessionId);
 
-    const token = 'gni_admin_token_' + Date.now() + '_' + crypto.randomBytes(16).toString('hex');
     const adminEmail = session.email;
+    const { token, expiresAt } = issueAdminSession(adminEmail);
 
     return res.status(200).json({
       success: true,
       message: 'Admin authentication successful.',
       token,
+      expiresAt,
       admin: {
         name: 'GNI Master Administrator',
         email: adminEmail,
@@ -318,6 +321,21 @@ export const verifyAdminLoginOtp = async (req, res) => {
       error: error.message,
     });
   }
+};
+
+/**
+ * -------------------------------------------------------------
+ * 1. Admin Logout: revoke the current session token
+ * -------------------------------------------------------------
+ */
+export const adminLogout = async (req, res) => {
+  const token = req.admin?.token;
+  if (token) revokeAdminSession(token);
+
+  return res.status(200).json({
+    success: true,
+    message: 'Signed out successfully.',
+  });
 };
 
 /**
@@ -990,6 +1008,285 @@ export const getAdminStats = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Failed to retrieve stats',
+      error: error.message,
+    });
+  }
+};
+
+// Status groups used by the analytics dashboard.
+const PENDING_STATUS_LIST = ['Pending Offline Payment at Campus', 'Pending Verification', 'Pending'];
+const CONFIRMED_STATUS_LIST = ['Confirmed', 'Completed'];
+const ACTIVE_STATUS_LIST = ['Approved', 'Confirmed', 'Completed'];
+
+const num = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+};
+
+// Percent helper that never divides by zero.
+const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+
+/**
+ * -------------------------------------------------------------
+ * 6. Admin Analytics (charts, funnels, monthly trend)
+ *
+ * Every query is isolated so a single missing column or an empty
+ * table cannot break the whole dashboard.
+ * -------------------------------------------------------------
+ */
+export const getAdminAnalytics = async (req, res) => {
+  const pool = getPool();
+
+  const safeQuery = async (label, sql, params = []) => {
+    try {
+      const [rows] = await pool.query(sql, params);
+      return rows;
+    } catch (err) {
+      console.warn(`[AdminAnalytics] ${label} fallback:`, err.message);
+      return [];
+    }
+  };
+
+  try {
+    // --- Application totals & revenue ------------------------------------
+    const totalsRows = await safeQuery(
+      'totals',
+      `SELECT
+         COUNT(*) AS total,
+         SUM(CASE WHEN payment_status IN (${PENDING_STATUS_LIST.map(() => '?').join(',')}) THEN 1 ELSE 0 END) AS pending,
+         SUM(CASE WHEN payment_status IN (${ACTIVE_STATUS_LIST.map(() => '?').join(',')}) THEN 1 ELSE 0 END) AS active,
+         SUM(CASE WHEN payment_status IN (${CONFIRMED_STATUS_LIST.map(() => '?').join(',')}) THEN 1 ELSE 0 END) AS confirmed,
+         SUM(CASE WHEN payment_status = 'Completed' THEN 1 ELSE 0 END) AS completed,
+         SUM(CASE WHEN payment_status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled,
+         SUM(CASE WHEN payment_status = 'Rejected' THEN 1 ELSE 0 END) AS rejected,
+         SUM(CASE WHEN payment_status IN (${CONFIRMED_STATUS_LIST.map(() => '?').join(',')}) THEN COALESCE(total_amount, course_fee, 0) ELSE 0 END) AS revenue_confirmed,
+         SUM(CASE WHEN payment_status NOT IN ('Cancelled','Rejected') THEN COALESCE(total_amount, course_fee, 0) ELSE 0 END) AS revenue_pipeline
+       FROM \`registrations\``,
+      [...PENDING_STATUS_LIST, ...ACTIVE_STATUS_LIST, ...CONFIRMED_STATUS_LIST, ...CONFIRMED_STATUS_LIST]
+    );
+
+    const t = totalsRows[0] || {};
+    const total = num(t.total);
+    const pending = num(t.pending);
+    const active = num(t.active);
+    const confirmed = num(t.confirmed);
+    const completed = num(t.completed);
+    const cancelled = num(t.cancelled);
+    const rejected = num(t.rejected);
+    const closed = cancelled + rejected;
+
+    // --- This month vs last month ---------------------------------------
+    const monthRows = await safeQuery(
+      'monthCompare',
+      `SELECT
+         SUM(CASE WHEN created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN 1 ELSE 0 END) AS this_month,
+         SUM(CASE WHEN created_at >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 MONTH), '%Y-%m-01')
+                   AND created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01') THEN 1 ELSE 0 END) AS last_month,
+         SUM(CASE WHEN DATE(created_at) = CURDATE() THEN 1 ELSE 0 END) AS today
+       FROM \`registrations\``
+    );
+    const thisMonth = num(monthRows[0]?.this_month);
+    const lastMonth = num(monthRows[0]?.last_month);
+    const today = num(monthRows[0]?.today);
+    const monthGrowth = pct(thisMonth - lastMonth, lastMonth || 1) * (lastMonth ? 1 : 0);
+
+    // --- Status breakdown -----------------------------------------------
+    const statusRows = await safeQuery(
+      'statusBreakdown',
+      'SELECT payment_status AS status, COUNT(*) AS total FROM `registrations` GROUP BY payment_status ORDER BY total DESC'
+    );
+    const statusBreakdown = statusRows.map((row) => ({
+      status: row.status || 'Pending',
+      count: num(row.total),
+      group:
+        CONFIRMED_STATUS_LIST.includes(row.status) || row.status === 'Approved'
+          ? 'confirmed'
+          : PENDING_STATUS_LIST.includes(row.status)
+          ? 'pending'
+          : 'closed',
+    }));
+
+    // --- Course breakdown (top 8) ---------------------------------------
+    const courseRows = await safeQuery(
+      'courseBreakdown',
+      `SELECT interested_skill AS course,
+              COUNT(*) AS total,
+              SUM(CASE WHEN payment_status IN (${ACTIVE_STATUS_LIST.map(() => '?').join(',')}) THEN 1 ELSE 0 END) AS active
+       FROM \`registrations\`
+       WHERE interested_skill IS NOT NULL AND interested_skill <> ''
+       GROUP BY interested_skill
+       ORDER BY total DESC
+       LIMIT 8`,
+      ACTIVE_STATUS_LIST
+    );
+    const courseBreakdown = courseRows.map((row) => ({
+      course: row.course || 'Unspecified',
+      total: num(row.total),
+      active: num(row.active),
+      share: pct(num(row.total), total),
+    }));
+
+    // --- Last 6 months trend (missing months filled with 0) -------------
+    const trendRows = await safeQuery(
+      'monthlyTrend',
+      `SELECT DATE_FORMAT(created_at, '%Y-%m') AS month,
+              COUNT(*) AS total,
+              SUM(CASE WHEN payment_status IN (${ACTIVE_STATUS_LIST.map(() => '?').join(',')}) THEN 1 ELSE 0 END) AS active
+       FROM \`registrations\`
+       WHERE created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
+       GROUP BY month
+       ORDER BY month ASC`,
+      ACTIVE_STATUS_LIST
+    );
+
+    const trendMap = new Map(trendRows.map((row) => [row.month, { total: num(row.total), active: num(row.active) }]));
+    const monthlyTrend = [];
+    const now = new Date();
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const entry = trendMap.get(key) || { total: 0, active: 0 };
+      monthlyTrend.push({
+        month: key,
+        label: d.toLocaleDateString('en-IN', { month: 'short' }),
+        total: entry.total,
+        active: entry.active,
+      });
+    }
+
+    // --- Recent applications --------------------------------------------
+    const recentRows = await safeQuery(
+      'recentApplications',
+      `SELECT id, application_ref, full_name, email, interested_skill, payment_status, total_amount, created_at
+       FROM \`registrations\`
+       ORDER BY id DESC
+       LIMIT 6`
+    );
+    const recentApplications = recentRows.map((row) => ({
+      id: row.id,
+      applicationRef: row.application_ref || `GNI-APP-${row.id}`,
+      fullName: row.full_name || 'Unnamed applicant',
+      email: row.email || '',
+      course: row.interested_skill || '—',
+      status: row.payment_status || 'Pending',
+      amount: row.total_amount === null ? null : num(row.total_amount),
+      createdAt: row.created_at,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        totals: {
+          total,
+          pending,
+          active,
+          confirmed,
+          completed,
+          closed,
+          cancelled,
+          rejected,
+          thisMonth,
+          lastMonth,
+          today,
+          monthGrowth,
+          conversionRate: pct(confirmed, total),
+          pendingRate: pct(pending, total),
+          revenueConfirmed: num(t.revenue_confirmed),
+          revenuePipeline: num(t.revenue_pipeline),
+        },
+        statusBreakdown,
+        courseBreakdown,
+        monthlyTrend,
+        recentApplications,
+        generatedAt: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('[AdminAnalytics] error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to build analytics data.',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * -------------------------------------------------------------
+ * 7. Admin Export: Applications as CSV
+ *
+ * Streams every matching application (default cap 20,000 rows) so the
+ * admin can take the data into Excel / Google Sheets.
+ * -------------------------------------------------------------
+ */
+const CSV_COLUMNS = [
+  ['Reference', 'application_ref'],
+  ['Full name', 'full_name'],
+  ['Email', 'email'],
+  ['Phone', 'full_phone'],
+  ['Phone (raw)', 'phone'],
+  ['Country', 'country'],
+  ['Location', 'location'],
+  ['Profession', 'profession'],
+  ['Course', 'interested_skill'],
+  ['Duration', 'course_duration'],
+  ['Batch', 'batch'],
+  ['Course fee', 'course_fee'],
+  ['Total payable', 'total_amount'],
+  ['Status', 'payment_status'],
+  ['Payment reference', 'payment_ref'],
+  ['Experience', 'experience_level'],
+  ['Learning purpose', 'learning_purpose'],
+  ['Applied on', 'created_at'],
+  ['Last updated', 'updated_at'],
+];
+
+const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+
+export const exportAdminRegistrationsCsv = async (req, res) => {
+  try {
+    const { search = '', skill = '' } = req.query;
+    const pool = getPool();
+
+    let query = 'SELECT * FROM `registrations` WHERE 1=1';
+    const params = [];
+
+    if (skill && skill !== 'all') {
+      query += ' AND `interested_skill` LIKE ?';
+      params.push(`%${skill}%`);
+    }
+
+    if (search) {
+      query += ' AND (`full_name` LIKE ? OR `email` LIKE ? OR `phone` LIKE ? OR `location` LIKE ? OR `application_ref` LIKE ?)';
+      const s = `%${search}%`;
+      params.push(s, s, s, s, s);
+    }
+
+    query += ' ORDER BY `id` DESC LIMIT 20000';
+
+    const [rows] = await pool.query(query, params);
+
+    const header = CSV_COLUMNS.map(([label]) => csvEscape(label)).join(',');
+    const body = rows.map((row) =>
+      CSV_COLUMNS.map(([, key]) => {
+        // `full_phone` may be empty for legacy rows; fall back to `phone`.
+        if (key === 'full_phone' && !row.full_phone) return csvEscape(row.phone);
+        return csvEscape(row[key]);
+      }).join(',')
+    );
+    const csv = [header, ...body].join('\r\n');
+    const filename = `gni-applications-${new Date().toISOString().slice(0, 10)}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    // BOM keeps Excel happy with non-ASCII names.
+    return res.status(200).send(`\uFEFF${csv}`);
+  } catch (error) {
+    console.error('[AdminExport] CSV error:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to export applications.',
       error: error.message,
     });
   }
