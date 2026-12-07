@@ -244,8 +244,8 @@ export default function Navbar() {
       <header className="fixed top-0 left-0 right-0 z-50">
         {/* Top Contact & Announcement Bar in Dark Brown (#4A2C20) */}
         <div className="bg-[#4A2C20] border-b border-[#B89555]/20 text-[#F7F2E8]/90 py-1.5 px-3 sm:px-4 text-xs font-['DM_Sans']">
-          <div className="max-w-7xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3 sm:gap-5">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 whitespace-nowrap max-[340px]:text-[10px]">
+            <div className="flex items-center gap-2 min-[341px]:gap-3 sm:gap-5">
               <a
                 href="mailto:info@globalnagasinstitute.com"
                 aria-label="Email info@globalnagasinstitute.com"
@@ -259,13 +259,13 @@ export default function Navbar() {
                 className="flex items-center gap-1.5 hover:text-[#B89555] transition-colors text-[#F7F2E8]/85"
               >
                 <Phone className="w-3.5 h-3.5 text-[#B89555]" />
-                <span className="font-number font-medium text-[#F7F2E8] text-[11px] sm:text-xs">+91 95143 34698</span>
+                <span className="font-number font-medium text-[#F7F2E8] text-[10px] min-[341px]:text-[11px] sm:text-xs">+91 95143 34698</span>
               </a>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
               <span className="w-2 h-2 rounded-full bg-[#B89555] animate-pulse" />
-              <span className="text-[11px] sm:text-xs text-[#F7F2E8]/90 font-normal">
+              <span className="text-[10px] min-[341px]:text-[11px] sm:text-xs text-[#F7F2E8]/90 font-normal">
                 Admissions Open 2026
               </span>
             </div>
@@ -281,17 +281,17 @@ export default function Navbar() {
         }`}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             {/* Brand Logo with Title Case Text */}
-            <Link to="/" className="group flex items-center gap-2 sm:gap-3 min-w-0">
+            <Link to="/" className="group flex items-center gap-1.5 min-[360px]:gap-2 sm:gap-3 min-w-0">
               <img
                 src="/artisan/logo.png"
                 alt="Global Nagas Institute logo"
-                className="h-10 sm:h-12 md:h-14 lg:h-15 w-auto object-contain transition-transform duration-200 group-hover:scale-105 shrink-0"
+                className="h-9 min-[360px]:h-10 sm:h-12 md:h-14 lg:h-15 w-auto object-contain transition-transform duration-200 group-hover:scale-105 shrink-0"
               />
               <div className="flex flex-col justify-center min-w-0">
                 <div className="flex items-center">
-                  <span className="font-['Cormorant_Garamond'] text-lg sm:text-2xl md:text-2xl lg:text-3xl font-bold tracking-tight text-[#4A2C20] group-hover:text-[#6B4030] transition-colors leading-tight whitespace-nowrap">
+                  <span className="font-['Cormorant_Garamond'] text-[15px] min-[360px]:text-lg sm:text-2xl md:text-2xl lg:text-3xl font-bold tracking-tight text-[#4A2C20] group-hover:text-[#6B4030] transition-colors leading-tight whitespace-nowrap">
                     Global Nagas Institute
                   </span>
                 </div>
@@ -378,10 +378,10 @@ export default function Navbar() {
             <div className="flex lg:hidden items-center shrink-0">
               <Link
                 to="/register"
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full font-['DM_Sans'] text-xs font-semibold text-[#F7F2E8] bg-[#4A2C20] hover:bg-[#6B4030] transition-colors shadow-xs border border-[#B89555]/40"
+                className="inline-flex items-center gap-1 px-2.5 min-[360px]:px-3 py-1.5 rounded-full font-['DM_Sans'] text-xs font-semibold text-[#F7F2E8] bg-[#4A2C20] hover:bg-[#6B4030] transition-colors shadow-xs border border-[#B89555]/40"
               >
                 <span>Register</span>
-                <ArrowRight className="w-3 h-3 text-[#B89555]" />
+                <ArrowRight className="w-3 h-3 text-[#B89555] max-[300px]:hidden" />
               </Link>
             </div>
           </div>

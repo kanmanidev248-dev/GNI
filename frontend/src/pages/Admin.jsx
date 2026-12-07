@@ -8,6 +8,7 @@ import { statusGroup } from '../components/admin/adminFormat';
 import FeedbackView from '../components/admin/FeedbackView';
 import PillarsView from '../components/admin/PillarsView';
 import DashboardView from '../components/admin/DashboardView';
+import useSeo from '../hooks/useSeo';
 import { getOfferingKind } from '../utils/offerings';
 import {
   CheckCircle2,
@@ -42,6 +43,8 @@ import {
 } from '../services/api';
 
 export default function Admin() {
+  useSeo({ title: 'Admin', path: '/admin', noindex: true });
+
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return localStorage.getItem('gni_admin_token') ? true : false;
   });

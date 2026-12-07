@@ -1,3 +1,4 @@
+import { isValidPhoneNumber } from 'libphonenumber-js';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
@@ -613,12 +614,6 @@ export default function Register() {
     }
   }, [isPathCustomMode, coursesCatalog, selectedCourseName]);
 
-  useEffect(() => {
-    if (isPathCustomMode && availableBatches.length > 0 && !selectedBatch) {
-      setSelectedBatch(availableBatches[0].name);
-    }
-  }, [isPathCustomMode, availableBatches, selectedBatch]);
-
   // Dynamic filtered courses based on selected Pillar and Program Category
   const filteredCourses = useMemo(() => {
     return coursesCatalog.filter((c) => {
@@ -683,6 +678,14 @@ export default function Register() {
     if (!selectedCourseName || !selectedDuration) return [];
     return generateBatchesForOffering(selectedDuration, selectedCourseName);
   }, [selectedCourseName, selectedDuration]);
+
+  // Auto-select the first batch in custom learning path mode
+  // (must be declared after availableBatches to avoid a TDZ crash on render)
+  useEffect(() => {
+    if (isPathCustomMode && availableBatches.length > 0 && !selectedBatch) {
+      setSelectedBatch(availableBatches[0].name);
+    }
+  }, [isPathCustomMode, availableBatches, selectedBatch]);
 
   // Dynamic fee details for currently selected course and duration
   const currentFeeDetails = useMemo(() => {
@@ -856,7 +859,8 @@ export default function Register() {
     const selectionLength = (input.selectionEnd || 0) - (input.selectionStart || 0);
     const currentLength = (input.value || '').replace(/\D/g, '').length;
 
-    if (currentLength >= currentCountry.digits && selectionLength === 0) {
+    const maxAllowedDigits = Math.max(currentCountry.digits || 10, 15);
+    if (currentLength >= maxAllowedDigits && selectionLength === 0) {
       e.preventDefault();
     }
   };
@@ -887,7 +891,24 @@ export default function Register() {
         break;
 
       case 'phone':
-        // No validation on phone number
+        if (!value || !value.trim()) {
+          error = 'Mobile / WhatsApp number is required';
+        } else {
+          const rawDigits = value.replace(/\D/g, '');
+          const countryCode = (country?.code || selectedCountryCode || 'IN').toUpperCase();
+          try {
+            if (!isValidPhoneNumber(rawDigits, countryCode)) {
+              error = `Please enter a valid phone number for ${country?.name || currentCountry.name}`;
+            }
+          } catch (_) {
+            if (rawDigits.length < 7 || rawDigits.length > 15) {
+              error = 'Please enter a valid phone number (7 to 15 digits)';
+            }
+          }
+          if (!error && phoneActiveError) {
+            error = phoneActiveError;
+          }
+        }
         break;
 
       case 'city':
@@ -1025,7 +1046,8 @@ export default function Register() {
   const isFormValid = useMemo(() => {
     const hasName = formData.fullName.trim().length >= 2;
     const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim());
-    const hasPhone = Boolean((formData.phone || '').trim());
+    const rawPhoneDigits = (formData.phone || '').replace(/\D/g, '');
+    const hasPhone = Boolean(rawPhoneDigits) && isValidPhoneNumber(rawPhoneDigits, (currentCountry?.code || 'IN').toUpperCase());
     const effectiveCity = selectedCity === 'Other' ? customCity.trim() : selectedCity;
     const hasLocation = Boolean(selectedState) && Boolean(effectiveCity) && (selectedCity !== 'Other' || effectiveCity.length >= 2);
     const hasProfession = formData.profession.trim().length >= 2;
@@ -1124,7 +1146,8 @@ export default function Register() {
   // Real-time Phone Verification Handler
   const verifyPhone = async (phoneToVerify) => {
     const cleanPhone = (phoneToVerify || '').replace(/\D/g, '');
-    if (!cleanPhone || cleanPhone.length !== currentCountry.digits) {
+    const countryCode = (selectedCountryCode || 'IN').toUpperCase();
+    if (!cleanPhone || !isValidPhoneNumber(cleanPhone, countryCode)) {
       setPhoneEligibleMsg('');
       setPhoneActiveError('');
       return;
@@ -1178,12 +1201,10 @@ export default function Register() {
     setCustomCity('');
 
     const currentDigits = (formData.phone || '').replace(/\D/g, '');
-    const trimmedPhone = currentDigits.slice(0, targetCountry.digits);
+    setFormData((prev) => ({ ...prev, phone: currentDigits }));
 
-    setFormData((prev) => ({ ...prev, phone: trimmedPhone }));
-
-    if (touched.phone) {
-      const error = validateField('phone', trimmedPhone, targetCountry);
+    if (touched.phone && currentDigits) {
+      const error = validateField('phone', currentDigits, targetCountry);
       setErrors((prev) => ({ ...prev, phone: error }));
     }
   };
@@ -1210,6 +1231,9 @@ export default function Register() {
     setErrors((prev) => ({ ...prev, [name]: error }));
     if (name === 'email') {
       verifyEmail(value);
+    }
+    if (name === 'phone' && !error) {
+      verifyPhone(value);
     }
   };
 
@@ -1751,15 +1775,21 @@ export default function Register() {
                   </div>
 
                   <div
-                    className="flex items-stretch rounded-xl border border-[#6B4030]/20 transition-colors bg-white focus-within:border-[#B89555] relative"
+                    className={`flex items-stretch rounded-xl border transition-colors bg-white focus-within:border-[#B89555] relative ${
+                      firstErrorField === 'phone' && errors.phone
+                        ? 'border-red-500 bg-red-50/10 focus-within:border-red-600'
+                        : touched.phone && !errors.phone && formData.phone
+                        ? 'border-emerald-500/60'
+                        : 'border-[#6B4030]/20'
+                    }`}
                   >
                     {/* Clean Country Selector (Clean Dial Code & Country Name - NO flag letter / NO pre-font) */}
-                    <div className="relative border-r border-[#6B4030]/20 shrink-0 flex items-center bg-[#FAF7F0] rounded-l-xl w-[76px] sm:w-[90px]">
+                    <div className="relative border-r border-[#6B4030]/20 shrink-0 flex items-center bg-[#FAF7F0] rounded-l-xl w-[92px] sm:w-[100px]">
                       <select
                         aria-label="Country Code"
                         value={selectedCountryCode}
                         onChange={handleCountryChange}
-                        className="w-full h-full pl-3 pr-6 py-2.5 bg-transparent text-xs font-['DM_Sans'] text-[#241A16] font-semibold focus:outline-hidden cursor-pointer appearance-none whitespace-nowrap"
+                        className="w-full h-full pl-2.5 pr-6 py-2.5 bg-transparent text-xs font-['DM_Sans'] text-[#241A16] font-semibold focus:outline-hidden cursor-pointer appearance-none whitespace-nowrap"
                       >
                         {countryList.map((c) => (
                           <option key={c.code} value={c.code} className="bg-white text-[#241A16]">
@@ -1779,9 +1809,22 @@ export default function Register() {
                       onKeyDown={handleNumberOnlyKeyDown}
                       onBlur={handleBlur}
                       placeholder="Phone / WhatsApp number"
-                      className="flex-1 w-full pl-3.5 pr-4 py-2.5 bg-transparent text-sm font-['DM_Sans'] text-[#241A16] font-medium placeholder-[#6B4030]/40 focus:outline-hidden"
+                      className="flex-1 w-full min-w-0 pl-2.5 pr-2 min-[360px]:pl-3.5 min-[360px]:pr-4 py-2.5 bg-transparent text-sm font-['DM_Sans'] text-[#241A16] font-medium placeholder-[#6B4030]/40 focus:outline-hidden"
                     />
                   </div>
+
+                  {firstErrorField === 'phone' && errors.phone && (
+                    <p className="text-[11px] font-['DM_Sans'] text-red-600 flex items-center gap-1 pt-0.5">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{errors.phone}</span>
+                    </p>
+                  )}
+                  {!errors.phone && phoneEligibleMsg && (
+                    <p className="text-[11px] font-['DM_Sans'] text-emerald-700 flex items-center gap-1 pt-0.5">
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>{phoneEligibleMsg}</span>
+                    </p>
+                  )}
 
                   
                 </div>

@@ -18,8 +18,11 @@ import Testimonials from '../components/Testimonials';
 import SacredDisconnect from '../components/SacredDisconnect';
 import FinalCTA from '../components/FinalCTA';
 import Footer from '../components/Footer';
+import useSeo from '../hooks/useSeo';
 
 export default function Home() {
+  useSeo({ path: '/' });
+
   return (
     <div className="min-h-screen bg-[#F7F2E8] text-[#241A16] flex flex-col">
       <Navbar />

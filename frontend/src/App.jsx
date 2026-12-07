@@ -4,6 +4,7 @@ import Home from './pages/Home';
 import Register from './pages/Register';
 import Admin from './pages/Admin';
 import Portal from './pages/Portal';
+import CourseDetail from './pages/CourseDetail';
 import FloatingWidget from './components/FloatingWidget';
 import Preloader from './components/Preloader';
 import GniLoader from './components/GniLoader';
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/register" element={<Register />} />
         <Route path="/portal" element={<Portal />} />
+        <Route path="/courses/:slug" element={<CourseDetail />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

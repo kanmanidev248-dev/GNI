@@ -333,3 +333,16 @@
   position: absolute;
   inset: -16px -4px;
 }
+
+/* iOS Safari auto-zooms the page when a form field with font-size < 16px is focused,
+   and leaves the page zoomed afterwards. Force >= 16px on iOS only (the
+   -webkit-touch-callout feature query matches iOS/iPadOS Safari and WebViews, not
+   desktop browsers or Android), so the desktop/Android design is unchanged.
+   Unlayered so it wins over Tailwind's text-* utilities. */
+@supports (-webkit-touch-callout: none) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}

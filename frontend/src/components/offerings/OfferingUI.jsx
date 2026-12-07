@@ -114,7 +114,8 @@ export function OfferingPicker({ label, items, activeIndex, onSelect }) {
 export const CARD_SHADOW = 'shadow-[0_1px_2px_rgba(36,26,22,0.04),0_12px_32px_-16px_rgba(36,26,22,0.18)]';
 
 /** Image beside title, description and quick facts; sized to sit next to the booking card. */
-export function OverviewCard({ course, facts, fallbackImage }) {
+export function OverviewCard({ course, facts, fallbackImage, headingLevel = 'h3', detailHref = null }) {
+  const Heading = headingLevel;
   return (
     <article className={`h-full rounded-3xl bg-white border border-[#6B4030]/12 overflow-hidden ${CARD_SHADOW} grid sm:grid-cols-5`}>
       <div className="relative sm:col-span-2 aspect-[16/10] sm:aspect-auto sm:min-h-[290px] bg-[#241A16]">
@@ -136,13 +137,23 @@ export function OverviewCard({ course, facts, fallbackImage }) {
             {course.pillar_title}
           </p>
         )}
-        <h3 className="mt-2 font-['Cormorant_Garamond'] text-xl xs:text-2xl sm:text-3xl md:text-4xl font-bold text-[#241A16] leading-tight text-balance">
+        <Heading className="mt-2 font-['Cormorant_Garamond'] text-xl xs:text-2xl sm:text-3xl md:text-4xl font-bold text-[#241A16] leading-tight text-balance">
           {course.title}
-        </h3>
+        </Heading>
         {course.description && (
           <p className="mt-2.5 sm:mt-3 font-['DM_Sans'] text-sm sm:text-[15px] text-[#6B4030] leading-relaxed">{course.description}</p>
         )}
         <FactRow facts={facts} />
+        {detailHref && (
+          <Link
+            to={detailHref}
+            onClick={() => window.scrollTo(0, 0)}
+            className="mt-4 inline-flex w-fit items-center gap-1.5 font-['DM_Sans'] text-xs font-semibold text-[#8C6832] hover:text-[#4A2C20] transition-colors"
+          >
+            View full details
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        )}
       </div>
     </article>
   );

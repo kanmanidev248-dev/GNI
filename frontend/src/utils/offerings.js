@@ -203,6 +203,12 @@ export function registerLink(course) {
   return `/register?course=${encodeURIComponent(course.title)}&duration=${encodeURIComponent(durationLabel)}`;
 }
 
+/** Public detail-page URL for an offering (falls back to its id when no slug exists). */
+export function coursePath(course) {
+  const key = String(course?.slug || course?.id || '').trim();
+  return key ? `/courses/${encodeURIComponent(key)}` : '/';
+}
+
 /** Keep canonical offerings in their established order; anything new from admin follows by id. */
 export function sortOfferings(list, canonicalIds = []) {
   return [...list].sort((a, b) => {

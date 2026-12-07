@@ -9,6 +9,7 @@ import {
   parseDetails,
   parseJourneyPhases,
   periodLength,
+  coursePath,
 } from '../utils/offerings';
 import {
   BookingCard,
@@ -313,7 +314,7 @@ function FieldVisitBanner({ visit }) {
  * the website section and by the admin editor's preview, so both always match.
  * `preview` disables the application link.
  */
-export function JourneyDetail({ course, preview = false }) {
+export function JourneyDetail({ course, preview = false, headingLevel = 'h3', detailHref = null }) {
   const details = parseDetails(course.details);
   const durationsList = Array.isArray(course.durations) && course.durations.length ? course.durations : [];
   const [selectedDurationIdx, setSelectedDurationIdx] = useState(0);
@@ -395,6 +396,8 @@ export function JourneyDetail({ course, preview = false }) {
           <OverviewCard
             course={activeCourse}
             fallbackImage={FALLBACK_IMAGE}
+            headingLevel={headingLevel}
+            detailHref={detailHref}
             facts={[
               { icon: Clock, label: activeCourse.duration },
               { icon: BookOpen, label: phases.length ? `${phases.length} phases` : '' },
@@ -473,7 +476,7 @@ export default function LearningJourney() {
             </Reveal>
 
             <div key={current.id} className="gni-fade-up space-y-6 lg:space-y-8">
-              <JourneyDetail course={current} />
+              <JourneyDetail course={current} detailHref={coursePath(current)} />
             </div>
           </>
         )}

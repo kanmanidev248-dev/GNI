@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Clock, Flame, Hand, Users } from 'lucide-react';
 import Reveal from './Reveal';
 import useOfferings from '../hooks/useOfferings';
-import { formatINR, getPricing, getSeats, parseDetails, parseWorkshopModules } from '../utils/offerings';
+import { formatINR, getPricing, getSeats, parseDetails, parseWorkshopModules, coursePath } from '../utils/offerings';
 import {
   BookingCard,
   CARD_SHADOW,
@@ -43,7 +43,7 @@ function StepCard({ step, index }) {
  * website section and by the admin editor's preview, so both always match.
  * `preview` disables the booking link.
  */
-export function WorkshopDetail({ course, preview = false }) {
+export function WorkshopDetail({ course, preview = false, headingLevel = 'h3', detailHref = null }) {
   const details = parseDetails(course.details);
   const modules = parseWorkshopModules(course.highlights);
   const seats = getSeats(course);
@@ -56,6 +56,8 @@ export function WorkshopDetail({ course, preview = false }) {
           <OverviewCard
             course={course}
             fallbackImage={FALLBACK_IMAGE}
+            headingLevel={headingLevel}
+            detailHref={detailHref}
             facts={[
               { icon: Clock, label: course.duration },
               { icon: Hand, label: course.mode },
@@ -132,7 +134,7 @@ export default function WorkshopSection() {
             </Reveal>
 
             <div key={current.id} className="gni-fade-up space-y-6 lg:space-y-8">
-              <WorkshopDetail course={current} />
+              <WorkshopDetail course={current} detailHref={coursePath(current)} />
             </div>
           </>
         )}

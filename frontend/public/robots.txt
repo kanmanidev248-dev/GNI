@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+
+# Private areas (also marked noindex in the page head)
+Disallow: /admin
+Disallow: /portal
+
+Sitemap: https://globalnagasinstitute.com/sitemap.xml

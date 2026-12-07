@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import logo from '../assets/logo.png';
 import GniLoader from '../components/GniLoader';
+import useSeo from '../hooks/useSeo';
 import {
   getStudentToken,
   requestStudentOtp,
@@ -240,6 +241,8 @@ function ApplicationCard({ app, onResend, resending }) {
 }
 
 export default function Portal() {
+  useSeo({ title: 'Student Portal', path: '/portal', noindex: true });
+
   const [token, setToken] = useState(() => getStudentToken());
   const [step, setStep] = useState(() => (getStudentToken() ? 'dashboard' : 'email'));
   const [email, setEmail] = useState('');

@@ -274,6 +274,42 @@ export const fetchActiveCourses = async () => {
 };
 
 /**
+ * Public: Get one active course by slug (or id) for the detail page.
+ * Falls back to the cached list when the single-course endpoint is unreachable.
+ */
+export const fetchCourseBySlug = async (slug) => {
+  const key = String(slug || '').trim();
+  if (!key) return null;
+
+  try {
+    const response = await fetchWithTimeout(
+      `${API_BASE_URL}/courses/${encodeURIComponent(key)}`,
+      {},
+      5000
+    );
+    const data = await response.json().catch(() => ({}));
+
+    if (response.status === 404) {
+      const err = new Error(data.message || 'This course could not be found.');
+      err.status = 404;
+      throw err;
+    }
+    if (!response.ok) throw new Error(data.message || 'Failed to load course.');
+    return data.data || null;
+  } catch (err) {
+    if (err.status === 404) throw err;
+    console.warn('[API] Single course fetch failed, using cached list:', err.message);
+    const list = await fetchActiveCourses();
+    const lower = key.toLowerCase();
+    return (
+      (list || []).find(
+        (c) => String(c.slug || '').toLowerCase() === lower || String(c.id) === lower
+      ) || null
+    );
+  }
+};
+
+/**
  * Public: Get approved course pricing & durations configuration
  */
 export const fetchPricingConfig = async () => {
@@ -817,6 +853,7 @@ export default {
   studentLogout,
   resendConfirmationEmail,
   fetchActiveCourses,
+  fetchCourseBySlug,
   fetchPricingConfig,
   calculateCourseFee,
   fetchAllCourses,
